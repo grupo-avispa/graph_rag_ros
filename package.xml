@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>graph_rag_ros</name>
+  <version>0.0.0</version>
+  <description>ROS 2 wrapper for Graph-RAG systems.</description>
+  <maintainer email="jgaleas1999@gmail.com">Jose Galeas</maintainer>
+  <author email="jgaleas1999@gmail.com">Jose Galeas</author>
+  <license>Apache License, Version 2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>llm_interactions_msgs</depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>ament_xmllint</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
