@@ -3,28 +3,25 @@
 ![ROS2](https://img.shields.io/badge/ros2-jazzy-blue?logo=ros&logoColor=white)
 ![License](https://img.shields.io/github/license/grupo-avispa/rag_ros)
 
-ROS 2 wrapper for Graph-based Retrieval-Augmented Generation (Graph-RAG) systems, providing integration with LangChain, LangGraph, and NetworkX for intelligent question-answering with semantic graph context and robot ontology awareness.
+ROS 2 wrapper for Graph-based Retrieval-Augmented Generation (Graph-RAG) systems, providing integration with LangChain, NetworkX, and Ollama for ontology-aware question-answering and failure diagnosis on autonomous robots.
 
 ## Overview
 
-This package extends the core RAG functionality with graph-based context management. It uses a Chroma vector store with HuggingFace embeddings for semantic search, while maintaining a dynamic knowledge graph (powered by NetworkX) that represents relationships between robot components, nodes, and system dependencies. The system automatically bootstraps with a static robot ontology and enriches document retrieval with contextual graph information.
+This package extends the core RAG functionality with a dynamic knowledge graph that mirrors the robot's static ontology and causal execution topology. It uses a Chroma vector store with HuggingFace embeddings for semantic search and a BM25 retriever for keyword-based search, fused via an `EnsembleRetriever` (40% BM25 + 60% vector). A NetworkX `DiGraph` captures component hierarchies, ROS 2 node dependencies, and runtime-discovered nodes. On every query, the system can optionally traverse the graph and forward a structured topological context to a local Ollama model for explainable root-cause diagnosis.
 
 **Features:**
-- **Graph-Enhanced Retrieval**: Combines vector similarity with graph-based contextual relationships
-- **Robot Ontology Integration**: Bootstraps system knowledge from static robot ontology (components, ROS nodes, dependencies)
-- **Hybrid Search**: Combines semantic search (vector similarity) with BM25 keyword search via EnsembleRetriever
-- **Semantic search** using Chroma vector store and HuggingFace embeddings
-- **ROS 2 service interface** for document retrieval and storage
-- **Log message storage** from /rosout topic with automatic metadata extraction
-- **Graph-context-aware retrieval** with contextual refinement
-- **Document refinement** using Ollama models for query-specific filtering
-- **Flexible configuration** via ROS 2 parameters
-- **Metadata-rich document storage** and filtering
-- **Configurable embedding models** and search strategies
+- **Static Robot Ontology**: Bootstrapped at startup with hardware components, ROS 2 nodes, and dependency edges
+- **Dynamic Graph Expansion**: Runtime-discovered nodes (those not in the ontology) are automatically added to the graph
+- **Hybrid Search**: Ensemble retrieval combining BM25 (40%) and Chroma vector similarity (60%)
+- **Two Retrieval Modes**: Standard flat RAG or graph-context-aware retrieval with LLM refinement
+- **Automatic Log Ingestion**: Subscribes to `/rosout` and indexes all system logs with rich metadata
+- **ROS 2 Service Interface**: `retrieve_documents` and `store_document` services
+- **Graph Visualization**: Exports an interactive PyVis HTML graph on node shutdown
+- **Ontology Visualizer**: Standalone script to visualize the static ontology
 
-**Keywords:** ROS2, Graph-RAG, LangChain, LangGraph, Vector Store, Semantic Search, Knowledge Graph, Robot Ontology
+**Keywords:** ROS2, Graph-RAG, LangChain, Vector Store, Semantic Search, Knowledge Graph, Robot Ontology, Failure Diagnosis
 
-**Authors:** 
+**Authors:**
 - José Galeas Merchán
 
 The graph_rag_ros package has been tested under [ROS2] Jazzy on [Ubuntu] 24.04. This is research code, expect that it changes often and any fitness for a particular purpose is disclaimed.
@@ -39,11 +36,17 @@ The graph_rag_ros package has been tested under [ROS2] Jazzy on [Ubuntu] 24.04. 
 - [llm_interactions_msgs](https://github.com/grupo-avispa/llm_interactions_msgs) (Custom ROS 2 messages for LLM interactions)
 - [rag_ros](https://github.com/grupo-avispa/rag_ros) (Base RAG system with vector store)
 - [LangChain](https://www.langchain.com/) (Framework for LLM applications)
-- [LangGraph](https://langchain-ai.github.io/langgraph/) (State management for graph-based workflows)
 - [Chroma](https://www.trychroma.com/) (Vector store for embeddings)
 - [HuggingFace Transformers](https://huggingface.co/transformers/) (Pre-trained embeddings)
 - [NetworkX](https://networkx.org/) (Graph data structures and algorithms)
 - [Ollama](https://ollama.ai/) (Local LLM inference for document refinement)
+- [PyVis](https://pyvis.readthedocs.io/) (Interactive graph visualization)
+
+Install Python dependencies with:
+
+```bash
+pip install -r requirements.txt
+```
 
 #### Building
 
@@ -65,160 +68,144 @@ Run the Graph-RAG service node with:
 ros2 launch graph_rag_ros default.launch.py
 ```
 
+To use a custom parameters file:
+
+```bash
+ros2 launch graph_rag_ros default.launch.py params_file:=/path/to/params.yaml
+```
+
 ## Nodes
 
 ### graph_rag_node
 
-ROS 2 service node for Graph-RAG operations with ontology-aware context management.
+ROS 2 service node that manages the hybrid vector index and ontological knowledge graph. Internally named `rag_service_node`.
+
+#### Subscribed Topics
+
+* **`/rosout`** ([rcl_interfaces/msg/Log])
+
+    Captures all ROS 2 system log messages and automatically stores them in the vector database with extracted metadata (`node_name`, `node_function`, `log_level`). Messages from the node itself are filtered out to avoid cyclic recording.
 
 #### Services
 
 * **`retrieve_documents`** ([llm_interactions_msgs/srv/RetrieveDocuments])
 
-    Retrieve relevant documents from the vector database based on a query with optional filtering. This service uses the knowledge graph to provide contextual awareness of retrieved documents.
+    Retrieve relevant documents from the vector database. Supports two modes controlled by the `refine_rag` flag.
 
     **Request:**
-    - `query` (string): The input query to retrieve relevant documents
-    - `k` (int32): Number of documents to retrieve (default: 8)
-    - `filters` (string): Optional metadata filters as JSON string. Supported filter keys: `source`, `node_name`, `node_function`, `log_level`
+    - `query` (string): The diagnostic search phrase
+    - `refine_rag` (bool): When `true`, performs graph-context-aware retrieval and forwards the result to the Ollama refinement model for an explainable diagnosis. When `false`, returns raw retrieved documents from the hybrid retriever.
 
     **Response:**
-    - `status` (string): Response status
-    - `total_results` (int32): Total number of documents retrieved
-    - `results` (Document[]): Array of retrieved documents with the following structure:
-        - `id` (int32): Unique identifier for the document
-        - `content` (string): Text content of the document
-        - `metadata` (Metadata): Metadata associated with the document
-            - `source` (string): Source or origin of the document
-            - `node_name` (string): Name of the node that processed the document
-            - `node_function` (string): Function of the node that processed the document
-            - `log_level` (string): Log level of the message (DEBUG, INFO, WARN, ERROR, FATAL)
+    - `status` (string): `"success"` or `"error"`
+    - `total_results` (int32): Number of documents returned
+    - `results` (Document[]): Retrieved documents. In `refine_rag=true` mode, a single document containing the LLM-generated diagnosis is returned.
 
 * **`store_document`** ([llm_interactions_msgs/srv/StoreDocument])
 
-    Store a new document in the vector database. Stored documents become part of the RAG knowledge base and are integrated into the retrieval system.
+    Manually store a document in the vector database. Useful for injecting context that is not sourced from `/rosout`.
 
     **Request:**
-    - `document` (Document): Document to store with the following structure:
-        - `id` (int32): Unique identifier for the document
-        - `content` (string): Text content to store
-        - `metadata` (Metadata): Metadata associated with the document
-            - `source` (string): Source or origin of the document
-            - `node_name` (string): Name of the node processing the document
-            - `node_function` (string): Function of the node processing the document
-            - `log_level` (string): Log level of the message (DEBUG, INFO, WARN, ERROR, FATAL)
+    - `content` (string): Text content to store
+    - `metadata` (Metadata[]): List of key-value pairs. Recognized keys: `node_name`, `node_function`, `log_level`, `source`
 
     **Response:**
     - `success` (bool): Operation success status
-    - `message` (string): Status message
 
 #### Parameters
 
-* **`chroma_directory`** (string, default: "./chroma_db")
+* **`embedding_model`** (string, default: `"all-MiniLM-L6-v2"`)
 
-    Directory where Chroma vector database persistence data will be stored.
+    HuggingFace sentence-transformer model used for dense embeddings.
 
-* **`embedding_model`** (string, default: "sentence-transformers/all-MiniLM-L6-v2")
+* **`refinement_model`** (string, default: `"llama3"`)
 
-    HuggingFace embedding model to use for semantic search.
+    Ollama model used for LLM-based refinement in `refine_rag=true` mode.
 
-* **`top_k`** (int, default: 8)
+* **`chroma_path`** (string, default: `"chroma_db"`)
 
-    Default number of documents to retrieve per query.
+    Directory where the Chroma vector database persistence data is stored.
 
-* **`use_hybrid_search`** (bool, default: true)
+* **`top_k`** (int, default: `4`)
 
-    Enable hybrid search combining semantic search (vector similarity) with BM25 keyword-based search. When enabled, uses EnsembleRetriever with equal weights (50% semantic + 50% BM25) for more comprehensive document retrieval.
-
-* **`documents_directory`** (string, default: "")
-
-    Optional directory path containing documents to preload into the vector database during initialization.
-
-* **`functions_filter`** (list of strings, default: ['detection_callback', 'executeCallback', 'initializeGoalPose'])
-
-    List of ROS node functions to filter when processing log messages from /rosout topic.
-
-* **`refinement_model`** (string, default: "qwen3:0.6b")
-
-    Ollama model name used for refining and filtering retrieved documents based on query context. Used in graph-aware retrieval operations.
+    Number of top documents to retrieve per query.
 
 ## Graph-RAG Architecture
 
-The Graph-RAG system maintains a directed knowledge graph (`nx.DiGraph`) that captures:
+The system maintains a directed knowledge graph (`nx.DiGraph`) that captures:
 
-1. **Static Robot Ontology**: Loaded at initialization from the robot's static ontology, including:
-   - Hardware components and their properties
-   - ROS 2 nodes and their functionality
-   - Dependencies and relationships between components
+1. **Static Robot Ontology**: Loaded at initialization, including:
+   - Hardware/software components (`Platform_Base`, `Navigation_System`, `Perception_System`, `Audio_Interface`, `Cognitive_Decision_System`)
+   - ROS 2 nodes mapped to their component (e.g., `amcl` → `Navigation_System`)
+   - Causal dependency edges between nodes (e.g., `bt_navigator` → `planner_server`)
 
-2. **Dynamic Context**: Enhanced through:
-   - Document retrieval operations
-   - System interactions and queries
-   - Runtime graph updates
+2. **Dynamic Context**: Expanded at runtime through:
+   - Automatic ingestion of `/rosout` log messages
+   - Discovery of nodes not present in the static ontology (added with `RUNS_DYNAMIC_NODE` relation)
+   - Function-scope nodes linked via `EXECUTES` and `GENERATED` edges
 
-3. **Contextual Retrieval**: Documents are retrieved with consideration for:
-   - Graph relationships between nodes and components
-   - Ontology-based component hierarchies
-   - Historical context from related documents
+3. **Graph Edges and Relations**:
+   | Relation | Meaning |
+   |---|---|
+   | `HAS_COMPONENT` | Robot → component subsystem |
+   | `RUNS_NODE` | Component → ROS 2 node |
+   | `DEPENDS_ON` | Node → node (causal dependency) |
+   | `RUNS_DYNAMIC_NODE` | Robot → runtime-discovered node |
+   | `EXECUTES` | Node → function scope |
+   | `GENERATED` | Function → log event instance |
+
+### Static Ontology
+
+The robot ontology is defined in `graph_rag_ros/ontology.py`:
+
+```
+Robot
+├── Platform_Base
+│   ├── mira
+│   └── laser_front
+├── Navigation_System
+│   ├── amcl
+│   ├── map_server
+│   ├── planner_server
+│   ├── controller_server
+│   ├── bt_navigator
+│   └── semantic_navigation
+├── Perception_System
+│   ├── face_recognition
+│   ├── detection_to_3d
+│   └── object_with_region_node
+├── Audio_Interface
+│   └── audio/player_node
+└── Cognitive_Decision_System
+    ├── bt_executor
+    └── langgraph_agent_node
+```
+
+Key dependency chain: `langgraph_agent_node` → `bt_executor` → `{semantic_navigation, face_recognition, audio/player_node}` → `bt_navigator` → `{planner_server, controller_server, amcl}` → `{map_server, laser_front, mira}`
 
 ## Example Usage
 
-### Retrieve Documents with Basic Query
+### Flat Retrieval (Standard RAG)
 
 ```bash
-# Basic retrieval
-ros2 service call /retrieve_documents llm_interactions_msgs/srv/RetrieveDocuments "{query: 'gripper control', k: 5}"
+ros2 service call /retrieve_documents llm_interactions_msgs/srv/RetrieveDocuments \
+  "{query: 'gripper control error', refine_rag: false}"
 ```
 
-### Retrieve Documents with Filtering
+### Graph-Context Retrieval with LLM Refinement
 
 ```bash
-# Retrieval with log level filter
-ros2 service call /retrieve_documents llm_interactions_msgs/srv/RetrieveDocuments "{query: 'error conditions', k: 5, filters: '{\"log_level\": \"ERROR\"}'}"
-
-# Retrieval with node-specific filter
-ros2 service call /retrieve_documents llm_interactions_msgs/srv/RetrieveDocuments "{query: 'motion planning', k: 5, filters: '{\"node_name\": \"motion_planner\"}'}"
-
-# Retrieval with multiple filters
-ros2 service call /retrieve_documents llm_interactions_msgs/srv/RetrieveDocuments "{query: 'database connection', k: 5, filters: '{\"log_level\": \"ERROR\", \"node_name\": \"database_node\"}'}"
+ros2 service call /retrieve_documents llm_interactions_msgs/srv/RetrieveDocuments \
+  "{query: 'navigation failure root cause', refine_rag: true}"
 ```
 
-### Store Document
+The `refine_rag: true` mode traverses the graph to find ontology constraints (e.g., `amcl` depends on `laser_front` and `mira`) and forwards a structured context story to the Ollama model, which returns an explainable technical diagnosis.
+
+### Store a Document Manually
 
 ```bash
-ros2 service call /store_document llm_interactions_msgs/srv/StoreDocument "{document: {id: 1, content: 'Gripper control requires careful force feedback calibration', metadata: {source: 'manual.txt', node_name: 'gripper_controller', node_function: 'apply_force', log_level: 'INFO'}}}"
-```
-
-## Configuration
-
-You can customize the Graph-RAG service behavior by passing parameters to the launch file:
-
-```bash
-# Basic configuration with custom k and directory
-ros2 launch graph_rag_ros default.launch.py \
-  chroma_directory:=/path/to/chroma \
-  top_k:=10
-
-# With custom embedding model
-ros2 launch graph_rag_ros default.launch.py \
-  embedding_model:='sentence-transformers/all-mpnet-base-v2'
-
-# Enable/disable hybrid search
-ros2 launch graph_rag_ros default.launch.py \
-  use_hybrid_search:=true
-
-# Configure document refinement model
-ros2 launch graph_rag_ros default.launch.py \
-  refinement_model:='llama2:7b'
-
-# Full configuration example
-ros2 launch graph_rag_ros default.launch.py \
-  chroma_directory:=/path/to/chroma \
-  embedding_model:='sentence-transformers/all-MiniLM-L6-v2' \
-  top_k:=5 \
-  use_hybrid_search:=true \
-  refinement_model:='qwen3:0.6b' \
-  documents_directory:=/path/to/docs
+ros2 service call /store_document llm_interactions_msgs/srv/StoreDocument \
+  "{content: 'Gripper calibration failed at step 3', metadata: [{key: 'node_name', value: 'gripper_controller'}, {key: 'node_function', value: 'apply_force'}, {key: 'log_level', value: 'ERROR'}]}"
 ```
 
 ## Configuration File
@@ -236,40 +223,40 @@ graph_rag_node:
     refinement_model: "qwen3:0.6b"
 ```
 
-## Advanced Features
+## Utilities
 
-### Graph Context-Aware Retrieval
+### Ontology Visualizer
 
-The system provides enhanced retrieval capabilities by considering the robot's knowledge graph:
+Generate a standalone interactive HTML visualization of the static robot ontology:
 
-```python
-# Retrieve documents with graph context
-response = rag_server.retrieve_with_graph_context(
-    query="How to control the gripper?",
-    k=5
-)
+```bash
+cd graph_rag_ros/graph_rag_ros
+python3 visualize_ontology.py
 ```
 
-### Document Refinement
+This produces `static_ontology.html` — open it in any browser to explore the component hierarchy and dependency graph interactively. A pre-generated snapshot is included at `graph_rag_ros/static_ontology.html`.
 
-Retrieved documents can be refined using Ollama models to provide query-specific filtering:
+### Runtime Graph Export
 
-```python
-# Refine documents with LLM-based context
-refined_response = rag_server.refine_retrieved_response(
-    graph_context="Graph relationships and context",
-    query="Original user query"
-)
-```
+When the node shuts down, it automatically exports the current state of the knowledge graph (including all dynamically added nodes and log events) to `robot_graphrag.html` in the working directory. Node types are color-coded:
+
+| Node type | Color | Description |
+|---|---|---|
+| Robot (root) | Red | System root node |
+| Component | Blue | Hardware/software subsystem |
+| Node | Cyan | ROS 2 node |
+| Function | Gold | Execution function scope |
+| Log (INFO) | Orange | Log event instance |
+| Log (WARN/ERROR/FATAL) | Red-Orange | Critical log event |
 
 ## System Integration
 
-The Graph-RAG system is designed to work with the broader NEMO system architecture:
+The Graph-RAG system is designed to work within the broader NEMO system architecture:
 
 - **Knowledge Management**: Maintains both semantic (vector) and structural (graph) knowledge
-- **Component Awareness**: Understands robot hardware and software components through ontology
-- **Context Propagation**: Uses graph relationships to provide contextual information for query resolution
-- **Log Integration**: Automatically captures and stores ROS 2 system logs with rich metadata
+- **Failure Explainability**: Graph-aware retrieval traces cascading faults through ontology dependency edges
+- **Component Awareness**: Understands robot hardware and software through the static ontology
+- **Log Integration**: Automatically captures `/rosout` system logs with rich metadata
 
 ## License
 
@@ -279,11 +266,12 @@ This project is licensed under the Apache License 2.0. See the LICENSE file for 
 
 - [ROS2 Documentation](https://docs.ros.org/en/jazzy/)
 - [LangChain Documentation](https://python.langchain.com/)
-- [LangGraph Documentation](https://langchain-ai.github.io/langgraph/)
 - [Chroma Documentation](https://docs.trychroma.com/)
 - [NetworkX Documentation](https://networkx.org/)
+- [PyVis Documentation](https://pyvis.readthedocs.io/)
 
 [Ubuntu]: https://ubuntu.com/
-[ROS2]: https://docs.ros.org/en/humble/
+[ROS2]: https://docs.ros.org/en/jazzy/
+[rcl_interfaces/msg/Log]: https://github.com/ros2/rcl_interfaces/blob/rolling/rcl_interfaces/msg/Log.msg
 [llm_interactions_msgs/srv/RetrieveDocuments]: https://github.com/grupo-avispa/llm_interactions_msgs/blob/main/srv/RetrieveDocuments.srv
 [llm_interactions_msgs/srv/StoreDocument]: https://github.com/grupo-avispa/llm_interactions_msgs/blob/main/srv/StoreDocument.srv
