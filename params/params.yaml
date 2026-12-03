@@ -5,4 +5,27 @@ graph_rag_node:
     chroma_directory: "./chroma_db"
     documents_directory: ""
     functions_filter: ['detection_callback', 'executeCallback', 'initializeGoalPose']
-    refinement_model: "qwen3:0.6b"  # Model used for refining retrieved documents
+    refinement_model: "qwen3:8b"  # Modelo de refinamiento (calidad). Usa "qwen3:0.6b" para latencia baja
+
+    # --- Explicación de eventos (modo refine_rag=true) ---
+    explanation_mode: "explain"   # "explain": explica cualquier evento/decision; "diagnosis": prompt original de fallos
+    include_ancestors: true       # añade la cadena upstream (quien invoca/orquesta al nodo)
+    ancestor_depth: 0             # saltos hacia arriba; 0 = toda la cadena hasta el orquestador
+
+    # --- Hipótesis / simulaciones (colección aparte de los logs observados) ---
+    config_file: ""                             # fuentes / estados / ontología (ver examples/people_assistant.yaml); "" = ROS clásico
+    system_description: ""                      # qué explica el LLM (por defecto: un robot ROS)
+    rosout_source: "logs"                       # fuente que alimenta /rosout ("" = no suscribirse)
+    query_collections: ["logs", "hypotheses"]   # fuentes que usa cada consulta (vacío = todas)
+    query_hypothesis_states: []                 # p.ej. ["accepted"]; vacío = todos los estados
+    use_hypothesis_graphs: false                # añade el grafo de cada hipótesis recuperada (A/B: false vs true)
+    hypotheses_directory: ""                    # carpeta con *.json / *.txt / *.md a cargar al arrancar ('' = ninguna)
+
+    # --- Capa ontológica razonada (GraphDB + MO_pruned.owl) ---
+    # Actívala cuando GraphDB esté arriba y la ontología podada cargada
+    # (ver scripts/load_ontology_to_graphdb.py y docs/04).
+    graphdb:
+      enabled: true                        # true para enriquecer con hechos razonados
+      base_url: "http://localhost:7200"    # servidor GraphDB
+      repository: "mo"                     # repo con MO_pruned.owl cargada
+      timeout: 30                          # timeout HTTP (s)

@@ -1,0 +1,21 @@
+# The package exactly as it behaved before it became source-agnostic:
+# ROS logs only, original diagnosis prompt, no ancestors, no hypotheses.
+graph_rag_node:
+  ros__parameters:
+    top_k: 8
+    chroma_directory: "./chroma_db"
+    functions_filter: ['detection_callback', 'executeCallback', 'initializeGoalPose']
+    refinement_model: "qwen3:8b"
+
+    # --- ROS-only (as before) ---
+    config_file: ""                  # default sources: ROS logs (+ an unused, empty hypotheses source)
+    rosout_source: "logs"
+    query_collections: ["logs"]      # never mix other sources into the context
+    explanation_mode: "diagnosis"    # original fault root-cause prompt
+    include_ancestors: false         # only downstream dependencies, as before
+
+    graphdb:
+      enabled: true
+      base_url: "http://localhost:7200"
+      repository: "mo"
+      timeout: 30

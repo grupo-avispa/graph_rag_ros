@@ -13,6 +13,8 @@ setup(
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
         ('share/' + package_name + '/params', glob('params/*.yaml')),
+        ('share/' + package_name + '/examples', glob('examples/*.yaml')),
+        ('share/' + package_name + '/examples/hypotheses', glob('examples/hypotheses/*')),
     ],
     install_requires=[
         'setuptools',
@@ -31,6 +33,9 @@ setup(
         'lark',
         'rank_bm25',
         'sentence_transformers',
+        'requests',
+        'networkx',
+        'pyvis',
     ],
     zip_safe=True,
     maintainer='Jose Galeas',

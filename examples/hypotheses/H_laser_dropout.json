@@ -1,0 +1,16 @@
+{
+  "id": "H_laser_dropout",
+  "type": "hypothesis",
+  "state": "accepted_by_simulation",
+  "check": "Replaying the episode in simulation with dropped front-laser scans reproduced the pose jump that the real run shows.",
+  "probability": 0.91,
+  "text": "The robot got lost during navigation because the front laser intermittently dropped scans, so amcl could not correct its pose and bt_navigator aborted the plan.",
+  "about_nodes": ["laser_front", "amcl", "bt_navigator"],
+  "graph": {
+    "edges": [
+      {"source": "laser_front", "target": "amcl", "relation": "FEEDS_SCANS_TO"},
+      {"source": "amcl", "target": "bt_navigator", "relation": "LOCALIZES_FOR"},
+      {"source": "bt_navigator", "target": "amcl", "relation": "DEPENDS_ON"}
+    ]
+  }
+}

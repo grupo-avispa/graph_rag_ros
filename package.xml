@@ -9,6 +9,7 @@
   <license>Apache License, Version 2.0</license>
 
   <depend>rclpy</depend>
+  <depend>rcl_interfaces</depend>
   <depend>llm_interactions_msgs</depend>
 
   <test_depend>ament_copyright</test_depend>

@@ -1,0 +1,1 @@
+Simulation run 12: when the face_recognition node identifies a known user and the user was last seen more than 30 minutes ago, the agent greets them and asks how they are. This policy produced a greeting in 9 of 10 simulated encounters.

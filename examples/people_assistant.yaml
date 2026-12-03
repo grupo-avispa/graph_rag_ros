@@ -1,0 +1,28 @@
+# Example configuration for a NON-ROS-centric use: a care robot that explains its
+# behaviour using observed events, a people database and verified hypotheses.
+# Use it with:  config_file: ".../examples/people_assistant.yaml"  (and rosout_source: "")
+system_description: "a service robot that looks after elderly people"
+
+sources:
+  - name: events            # what happened (any producer: store_document, files...)
+    role: evidence
+    graph: none
+    title: "OBSERVED EVENTS"
+  - name: people            # background knowledge: not an observation of the event
+    role: reference
+    graph: none
+    text_template: "Person {name} (room {room}): {text}"
+    # directory: "/path/to/people"   # *.csv / *.json / *.txt loaded at startup
+  - name: hypotheses        # explanations verified upstream, each with a state
+    role: hypothesis
+
+# State vocabulary (optional; default: accepted, accepted_by_simulation,
+# discarded_by_simulation, discarded_by_evidence). trust: supported | refuted | open.
+hypothesis_states:
+  accepted:                { trust: supported, label: "ACCEPTED" }
+  accepted_by_simulation:  { trust: supported, label: "ACCEPTED by simulation" }
+  discarded_by_simulation: { trust: refuted,   label: "DISCARDED by simulation" }
+  discarded_by_evidence:   { trust: refuted,   label: "DISCARDED by the observed evidence" }
+  not_testable:            { trust: open,      label: "NOT TESTABLE" }
+
+ontology: none              # no robot graph; or an inline/path mapping: components, nodes, dependencies
